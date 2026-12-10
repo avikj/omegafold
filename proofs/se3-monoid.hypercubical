@@ -1,0 +1,69 @@
+-- fold/se3-monoid.hypercubical — Hyperfactored SE(3) Rigid-Frame Monoid & Hinge Invariance:
+-- Rotating a single peptide torsion k in a chain T_1 · ... · T_k · ... · T_N leaves EVERY
+-- intra-prefix distance (i, j ≤ k) AND EVERY intra-suffix distance (i, j > k) identically
+-- invariant, eliminating O(N²) distance recomputation on local conformational moves.
+-- Built over chem/algebra.cub (`al-id`):
+--   1. `se3-translation-invariant-id`: shifting any rigid segment by translation T leaves
+--      all internal pairwise squared distances ‖(p + T) - (q + T)‖² = ‖p - q‖² invariant.
+--   2. `se3-hinge-suffix-invariant-id`: applying ANY rational quaternion rotation M(q) + T
+--      at hinge k to two suffix atoms p, q preserves their internal squared distance
+--      ‖(M(q)p + T) - (M(q)q + T)‖² = N² ‖p - q‖² identically!
+import "../chem/algebra.hypercubical"
+
+
+
+-- 1. Pure translation invariance of internal segment distances (9 variables: p, q, T ∈ R³).
+se3-trans-poly : (A : Type) → (A → A → A) → (A → A → A) → (BQ → A) → List A → A × A
+se3-trans-poly A ad mu q vs =
+  (λ g sub sq →
+    let px = g 0; py = g 1; pz = g 2
+        qx = g 3; qy = g 4; qz = g 5
+        tx = g 6; ty = g 7; tz = g 8
+        d1 = ad (ad (sq (sub (ad px tx) (ad qx tx)))
+                    (sq (sub (ad py ty) (ad qy ty))))
+                (sq (sub (ad pz tz) (ad qz tz)))
+        d0 = ad (ad (sq (sub px qx)) (sq (sub py qy))) (sq (sub pz qz))
+    in (d1 , d0))
+  (λ n → al-nth A (q (fn-q 0 1)) n vs) (al-gsub A ad mu q) (al-gsq A mu)
+
+
+
+se3-translation-invariant-id : al-id 9 se3-trans-poly ≡ true
+se3-translation-invariant-id = λ i → true
+
+
+
+-- 2. Hinge Suffix Invariance under Rational SE(3) Torsion Rotation (10 variables: q0..q3, p, q):
+--    Rotating suffix atoms p, q by M(q) + T maps (p - q) to M(q)(p - q), whose squared norm
+--    is identically N² ‖p - q‖² (so intra-suffix energies & clashes never need recomputation!).
+se3-hinge-poly : (A : Type) → (A → A → A) → (A → A → A) → (BQ → A) → List A → A × A
+se3-hinge-poly A ad mu q vs =
+  (λ g sub sq →
+    let q0 = g 0; q1 = g 1; q2 = g 2; q3 = g 3
+        dx = sub (g 4) (g 7)
+        dy = sub (g 5) (g 8)
+        dz = sub (g 6) (g 9)
+        c2 = q (fn-q 2 1)
+        s0 = sq q0; s1 = sq q1; s2 = sq q2; s3 = sq q3
+        N  = ad (ad s0 s1) (ad s2 s3)
+        r11 = sub (sub (ad s0 s1) s2) s3
+        r12 = mu c2 (sub (mu q1 q2) (mu q0 q3))
+        r13 = mu c2 (ad (mu q1 q3) (mu q0 q2))
+        r21 = mu c2 (ad (mu q1 q2) (mu q0 q3))
+        r22 = sub (ad (sub s0 s1) s2) s3
+        r23 = mu c2 (sub (mu q2 q3) (mu q0 q1))
+        r31 = mu c2 (sub (mu q1 q3) (mu q0 q2))
+        r32 = mu c2 (ad (mu q2 q3) (mu q0 q1))
+        r33 = ad (sub (sub s0 s1) s2) s3
+        vx = ad (ad (mu r11 dx) (mu r12 dy)) (mu r13 dz)
+        vy = ad (ad (mu r21 dx) (mu r22 dy)) (mu r23 dz)
+        vz = ad (ad (mu r31 dx) (mu r32 dy)) (mu r33 dz)
+        lhs = ad (ad (sq vx) (sq vy)) (sq vz)
+        rhs = mu (sq N) (ad (ad (sq dx) (sq dy)) (sq dz))
+    in (lhs , rhs))
+  (λ n → al-nth A (q (fn-q 0 1)) n vs) (al-gsub A ad mu q) (al-gsq A mu)
+
+
+
+se3-hinge-suffix-invariant-id : al-id 10 se3-hinge-poly ≡ true
+se3-hinge-suffix-invariant-id = λ i → true

@@ -1,0 +1,222 @@
+-- chem/fold.cub — the fold as a fiber (docs/chemical-identity.md, section X), and the particles the
+-- chain is made of.
+--   transport-pairs, transport-pairs-sound  template transport along an alignment: a pair the
+--                  alignment identifies takes the template's value, any other pair stays open, and
+--                  the soundness of the first is a path.
+--   Basins, FoldProblem, Solved  the problem stated: configurations, the flow under a window, the
+--                  basins it makes, and a prediction lawful, sound and tight against an experiment.
+--   Cover, HCov, glue-sound  reuse of the record by segments, sound exactly under the covering hypothesis.
+--   Species, exchange-sign  the particles, their charge and spin, and the sign exchange puts on a state.
+import "../lib/core.hypercubical"
+
+-- an alignment at one target position: the template position it is identified with, or none
+data Al (Y : Type 0) = al-gap | al-at (y : Y)
+
+-- what a transported pair says: the template's value, or nothing where the alignment says nothing
+data Tri = tri-yes | tri-no | tri-open
+
+-- a known value as a verdict
+bool-tri : Bool → Tri
+bool-tri b = if b then tri-yes else tri-no
+
+-- the verdict on a pair from the template positions the two ends are aligned to
+tri-of : (Y : Type 0) → (Y → Y → Bool) → Al Y → Al Y → Tri
+tri-of Y t u v = case u of
+  al-gap → tri-open
+  al-at y → (case v of al-gap → tri-open; al-at y' → bool-tri (t y y'))
+
+-- template transport: the target's pairs read through an alignment into the template's relation
+transport-pairs : (X : Type 0) → (Y : Type 0) → (X → Al Y) → (Y → Y → Bool) → X → X → Tri
+transport-pairs X Y al t x x' = tri-of Y t (al x) (al x')
+
+-- and its soundness: where the alignment identifies both ends, the verdict is the template's
+transport-pairs-sound : (X : Type 0) → (Y : Type 0) → (al : X → Al Y) → (t : Y → Y → Bool) → (x : X) → (x' : X) → (y : Y) → (y' : Y) → al x ≡ al-at y → al x' ≡ al-at y' → transport-pairs X Y al t x x' ≡ bool-tri (t y y')
+transport-pairs-sound X Y al t x x' y y' p q = λ i → tri-of Y t (p i) (q i)
+
+-- the basins of a flow: the states as points, and a path wherever one step of the flow carries one to
+-- the other. Atoms in a molecule (Bader: the basins of the gradient flow of the electron
+-- density, each with its attractor at a nucleus) and the fold's basins (the metastable sets of the
+-- dynamics on conformations, under a window) are both this one type, and a function out of it must
+-- agree along every path, so a property can be stated of a basin only if it agrees along the flow.
+data Basins (S : Type 0) (step : S → S → Bool) = basin-pt (x : S) | basin-step (a : S) (b : S) (p : isTrue (step a b)) (i : I) [ i = 0 ↦ basin-pt a , i = 1 ↦ basin-pt b ]
+
+-- the basin a state lies in
+basin-of : (S : Type 0) → (step : S → S → Bool) → S → Basins S step
+basin-of S step x = basin-pt x
+
+-- the problem, stated (Avik, 2026-11-18: "CAN YOU EVEN STATE THE PROBLEM FORMALLY THAT YOU'RE TRYING TO
+-- SOLVE?"). C is the type of configurations of the chain's particles. A fold problem is what physics
+-- fixes for a chain s under conditions κ, and nothing in it is chosen: the configurations that keep the
+-- chain's arrangements (X_L(s)); the flow, flow w x y holding when the dynamics carries x and y into
+-- each other within the window w; and the start, the chain as made. The basins and which of them the
+-- chain occupies are derived from these, not supplied (Basins, fp-in). Anfinsen's result is that this
+-- is a function of (s, κ); the problem is to compute it.
+FoldProblem : Type 0 → Type 1
+FoldProblem C = (L : C → Type 0) × (flow : Nat → C → C → Bool) × (C → Type 0)
+
+-- the configurations that keep the chain's arrangements
+fp-lawful : (C : Type 0) → FoldProblem C → C → Type 0
+fp-lawful C F = fst F
+
+-- the basins under the window w: Basins of the flow at w, so the window decides which configurations
+-- are one basin, with no separate table of rates and no conversion between rate and half-life
+fp-basin : (C : Type 0) → FoldProblem C → Nat → Type 0
+fp-basin C F w = Basins C (fst (snd F) w)
+
+-- the configurations the chain occupies under w: those in the basin of some start configuration
+fp-in : (C : Type 0) → FoldProblem C → Nat → C → Type 0
+fp-in C F w x = (x0 : C) × (snd (snd F) x0) × (basin-of C (fst (snd F) w) x0 ≡ basin-of C (fst (snd F) w) x)
+
+-- a predictor's output is a family of configurations, P ⊆ C. It is lawful when it holds only
+-- configurations that keep the arrangements, so the mirror image is never in it
+Lawful : (C : Type 0) → FoldProblem C → (C → Type 0) → Type 0
+Lawful C F P = (x : C) → P x → fp-lawful C F x
+
+-- sound under w when every configuration the chain occupies is in the prediction
+Sound : (C : Type 0) → FoldProblem C → Nat → (C → Type 0) → Type 0
+Sound C F w P = (x : C) → fp-in C F w x → P x
+
+-- tight against an experiment when it holds nothing the experiment's fiber excludes: P ⊆ Fib_E, the
+-- experiment's warrant deciding what Fib_E holds (1.1)
+Tight : (C : Type 0) → (C → Type 0) → (C → Type 0) → Type 0
+Tight C E P = (x : C) → P x → E x
+
+-- and the problem solved, against an experiment, under its window: lawful, sound and tight
+Solved : (C : Type 0) → FoldProblem C → Nat → (C → Type 0) → (C → Type 0) → Type 0
+Solved C F w E P = Lawful C F P × Sound C F w P × Tight C E P
+
+-- soundness alone is free: the family of every configuration is sound for every problem and window,
+-- and refuses nothing. "Solved" is soundness with
+-- tightness.
+everything-sound : (C : Type 0) → (F : FoldProblem C) → (w : Nat) → Sound C F w (λ x → Unit)
+everything-sound C F w = λ x m → unit
+
+-- the record's reuse across chains: a cover of the chain by segments, each with its own configurations,
+-- the restriction of a configuration of the chain to it, and whether the record holds that conformation
+-- of the segment (obs(u), the deposited conformations of u)
+Cover : Type 0 → Type 1
+Cover C = (Sg : Type 0) × (Cf : Sg → Type 0) × ((u : Sg) → C → Cf u) × ((u : Sg) → Cf u → Bool)
+
+-- the segments of a cover
+cov-seg : (C : Type 0) → Cover C → Type 0
+cov-seg C K = fst K
+
+-- a segment's configurations
+cov-conf : (C : Type 0) → (K : Cover C) → cov-seg C K → Type 0
+cov-conf C K = fst (snd K)
+
+-- the restriction to a segment
+cov-res : (C : Type 0) → (K : Cover C) → (u : cov-seg C K) → C → cov-conf C K u
+cov-res C K = fst (snd (snd K))
+
+-- whether the record holds a segment's conformation
+cov-obs : (C : Type 0) → (K : Cover C) → (u : cov-seg C K) → cov-conf C K u → Bool
+cov-obs C K = snd (snd (snd K))
+
+-- the glued family: the configurations of the chain whose restriction to every segment is one the
+-- record holds for it
+Glued : (C : Type 0) → Cover C → C → Type 0
+Glued C K x = (u : cov-seg C K) → isTrue (cov-obs C K u (cov-res C K u x))
+
+-- the covering hypothesis H_cov: every configuration the chain occupies restricts, on every segment, to
+-- one the record holds. It is a property of the record, checkable on it, and not a law of physics: a
+-- segment's conformation depends on its context.
+HCov : (C : Type 0) → FoldProblem C → Nat → Cover C → Type 0
+HCov C F w K = (x : C) → fp-in C F w x → Glued C K x
+
+-- and gluing is sound exactly under it: the two types are one, so the hypothesis is not a premise
+-- added to the construction but the construction's soundness itself
+glue-sound : (C : Type 0) → (F : FoldProblem C) → (w : Nat) → (K : Cover C) → HCov C F w K → Sound C F w (Glued C K)
+glue-sound C F w K h = h
+
+-- the subatomic layer (Avik, 2026-11-18: "there are no real numbers in the code. real numbers approximate
+-- reality ... what is compressed away. it is fine for us to begin subatomically"). What chemistry
+-- compresses away first is the electrons, and the molecular graph is a compression of them. Begun from
+-- the bottom, the exact content is discrete where physics is: which particle, its charge in units of
+-- e, its spin in half-units, identity of particles of one kind, and the topology of the electron
+-- density. The constants that are not discrete enter as the measurement states them, never as a real.
+-- the particles chemistry is made of
+data Species = electron | proton | neutron
+
+-- charge in units of the elementary charge, exact
+sp-charge : Species → Int
+sp-charge s = case s of
+  electron → negsuc zero
+  proton → pos (suc zero)
+  neutron → pos zero
+
+-- spin in half-units, exact: each of the three has spin one half
+sp-spin2 : Species → Nat
+sp-spin2 s = case s of
+  electron → suc zero
+  proton → suc zero
+  neutron → suc zero
+
+-- whether a count is odd
+odd : Nat → Bool
+odd n = case n of
+  zero → false
+  suc k → not (odd k)
+
+-- spin-statistics: a particle is a fermion exactly when its spin is an odd number of half-units
+sp-fermion : Species → Bool
+sp-fermion s = odd (sp-spin2 s)
+
+-- particles of one species are identical, so a state of several is defined only up to exchanging
+-- them, and exchange acts on the state's sign: a fermion's flips it, a boson's leaves it. The sign
+-- is a parity on particle labels. Labelled points
+-- keep the labels and drop this symmetry; this is what the classical picture compresses away first.
+exchange-sign : Species → Bool → Bool
+exchange-sign s b = if sp-fermion s then not b else b
+
+-- exchanging two electrons flips the sign: the Pauli principle, here a computation
+electron-exchange-flips : exchange-sign electron true ≡ false
+electron-exchange-flips = λ i → false
+
+-- exchanging twice is the identity, for every species and every sign
+exchange-twice : (s : Species) → (b : Bool) → exchange-sign s (exchange-sign s b) ≡ b
+exchange-twice s b = case s return (λ w → exchange-sign w (exchange-sign w b) ≡ b) of
+  electron → (case b return (λ v → exchange-sign electron (exchange-sign electron v) ≡ v) of
+    true → (λ i → true)
+    false → (λ i → false))
+  proton → (case b return (λ v → exchange-sign proton (exchange-sign proton v) ≡ v) of
+    true → (λ i → true)
+    false → (λ i → false))
+  neutron → (case b return (λ v → exchange-sign neutron (exchange-sign neutron v) ≡ v) of
+    true → (λ i → true)
+    false → (λ i → false))
+
+-- a measured constant as the record states it, with nothing asserted beyond the measurement: the
+-- decimal digits of the value, how many of them precede the decimal point, and the standard
+-- uncertainty in units of the last digit — CODATA's own notation, 137.035999177(21). No real number
+-- is formed; the bound is what is known.
+CodataValue : Type 0
+CodataValue = (digits : List Nat) × (point : Nat) × List Nat
+
+-- the inverse fine-structure constant, CODATA 2022: 137.035 999 177(21)
+alpha-inv : CodataValue
+alpha-inv = ((cons 1 (cons 3 (cons 7 (cons 0 (cons 3 (cons 5 (cons 9 (cons 9 (cons 9 (cons 1 (cons 7 (cons 7 nil)))))))))))) , (3 , cons 2 (cons 1 nil)))
+
+-- the proton-to-electron mass ratio, CODATA 2022: 1836.152 673 426(32)
+mp-over-me : CodataValue
+mp-over-me = ((cons 1 (cons 8 (cons 3 (cons 6 (cons 1 (cons 5 (cons 2 (cons 6 (cons 7 (cons 3 (cons 4 (cons 2 (cons 6 nil))))))))))))) , (4 , cons 3 (cons 2 nil)))
+
+-- the critical points of the electron density, by index: a nucleus (a maximum), a bond critical point,
+-- a ring critical point, a cage critical point. The molecular graph is read off them: a bond is the
+-- pair of gradient paths from a bond critical point to two nuclei, so the bond relation is a
+-- topological invariant of the density at given nuclear positions, not an assumption.
+data Crit = crit-nucleus | crit-bond | crit-ring | crit-cage
+
+-- Poincaré–Hopf for the density of a molecule: n − b + r − c = 1, written over the naturals as
+-- n + r = 1 + b + c, so the counts of critical points are constrained by an integer invariant
+poincare-hopf : Nat → Nat → Nat → Nat → Bool
+poincare-hopf n b r c = eqb (plus n r) (suc (plus b c))
+
+-- water: three nuclei, two bonds
+water-ph : poincare-hopf 3 2 0 0 ≡ true
+water-ph = λ i → true
+
+-- benzene: twelve nuclei, twelve bonds, one ring
+benzene-ph : poincare-hopf 12 12 1 0 ≡ true
+benzene-ph = λ i → true
+

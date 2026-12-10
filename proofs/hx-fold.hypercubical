@@ -1,0 +1,60 @@
+-- fold/hx-fold.hypercubical — Native sequence-to-fold + K^4 branch-and-bound pocket binder CLI.
+import "../lib/native.hypercubical"
+import "sequence-folder.hypercubical"
+
+hxf-aa : Word → AA
+hxf-aa c =
+  if %weq c #71 then aa-G else if %weq c #65 then aa-A else if %weq c #86 then aa-V else if %weq c #76 then aa-L
+  else if %weq c #73 then aa-I else if %weq c #80 then aa-P else if %weq c #70 then aa-F else if %weq c #89 then aa-Y
+  else if %weq c #87 then aa-W else if %weq c #77 then aa-M else if %weq c #83 then aa-S else if %weq c #84 then aa-T
+  else if %weq c #67 then aa-C else if %weq c #78 then aa-N else if %weq c #81 then aa-Q else if %weq c #68 then aa-D
+  else if %weq c #69 then aa-E else if %weq c #75 then aa-K else if %weq c #82 then aa-R else aa-H
+
+hxf-seq : List Word → List AA
+hxf-seq nil = nil
+hxf-seq (cons c r) = cons (hxf-aa c) (hxf-seq r)
+
+hxf-e1 : Word → Word
+hxf-e1 i = if %weq i #2 then #11 else if %weq i #0 then #65 else %wadd #14 (%wmod (%wmul i #7) #30)
+
+hxf-e2 : Word → Word
+hxf-e2 i = if %weq i #2 then #0 else if %weq i #1 then #70 else %wadd #3 (%wmod (%wmul i #5) #20)
+
+hxf-bb : Word → Word × (Word × Word)
+hxf-bb K =
+  let K2 = %wmul K K
+      K3 = %wmul K2 K
+  in %welimP (λ _ → Word × (Word × Word)) K (#9999 , (#0 , #0)) (λ r1 st1 →
+       let e1 = hxf-e1 r1
+       in if %wlt (fst st1) e1 then (fst st1 , (%wadd (fst (snd st1)) K3 , snd (snd st1)))
+          else %welimP (λ _ → Word × (Word × Word)) K st1 (λ r2 st2 →
+            let e12 = %wadd e1 (hxf-e2 r2)
+            in if %wlt (fst st2) e12 then (fst st2 , (%wadd (fst (snd st2)) K2 , snd (snd st2)))
+               else %welimP (λ _ → Word × (Word × Word)) K st2 (λ r3 st3 →
+                 let e123 = %wadd e12 (hxf-e2 r3)
+                 in if %wlt (fst st3) e123 then (fst st3 , (%wadd (fst (snd st3)) K , snd (snd st3)))
+                    else %welimP (λ _ → Word × (Word × Word)) K st3 (λ r4 st4 →
+                      let e = %wadd e123 (hxf-e2 r4)
+                          b = if %wlt e (fst st4) then e else fst st4
+                      in (b , (fst (snd st4) , %wsucc (snd (snd st4))))))))
+
+hxf-arg1 : List (List Word) → List Word
+hxf-arg1 nil = "GYDPETGTWG"
+hxf-arg1 (cons s _) = s
+
+hxf-arg2 : List (List Word) → Word
+hxf-arg2 (cons _ (cons k _)) = cli-word k
+hxf-arg2 _ = #32
+
+hxf-main : List (List Word) → Step W Word
+hxf-main args =
+  let seqs = hxf-arg1 args
+      K    = hxf-arg2 args
+  in scmd w-now (λ t0 →
+     let res = sf-fold-auto (hxf-seq seqs)
+         bb  = hxf-bb K
+     in scmd w-now (λ t1 →
+        cli-say (list-append "Fold " (list-append seqs (list-append (if fst res then " -> hairpin turn=" else " -> helix turn=") (list-append (ce-dec (fromNat (fst (snd res)))) (list-append " score=" (list-append (ce-dec (fromNat (fst (snd (snd res))))) (list-append " gap=" (list-append (ce-dec (fromNat (snd (snd (snd res))))) (list-append " | Pocket K^4=" (list-append (ce-dec (%wmul (%wmul K K) (%wmul K K))) (list-append " opt=" (list-append (ce-dec (fst bb)) (list-append " pruned=" (list-append (ce-dec (fst (snd bb))) (list-append " evaled=" (list-append (ce-dec (snd (snd bb))) (list-append " (" (list-append (ce-dec (%wdiv (%wsub t1 t0) #1000000)) " ms)")))))))))))))))))) (sdone #0)))
+
+hxf-c : List Word
+hxf-c = emit-c-cli (code hxf-main)
